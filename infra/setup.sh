@@ -27,6 +27,20 @@ run_cmd() {
   "$@"
 }
 
+# Run an IAM/budget command that may be restricted in sandboxed lab accounts (e.g., gcplab.me) without aborting resource creation.
+try_cmd() {
+  local comment="$1"
+  shift
+  printf '\n# %s\n' "$comment"
+  printf '+'
+  printf ' %q' "$@"
+  printf '\n'
+  if ! "$@"; then
+    printf '# WARNING: Command failed (likely restricted by lab/sandbox project IAM or billing permissions). Continuing remaining setup...\n'
+    return 1
+  fi
+}
+
 # ----------------------- 1. Project & Region Defaults ------------------------
 run_cmd "Set the active GCP project" \
   gcloud config set project "$PROJECT_ID"
@@ -76,41 +90,43 @@ else
 fi
 
 # --------------------- 4. Project-Level Least-Privilege IAM ------------------
-run_cmd "Grant Cloud Run runtime SA read/write access to Firestore documents" \
+IAM_RESTRICTED=0
+
+try_cmd "Grant Cloud Run runtime SA read/write access to Firestore documents" \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${RUN_SA_EMAIL}" \
     --role="roles/datastore.user" \
-    --condition=None >/dev/null
+    --condition=None >/dev/null || IAM_RESTRICTED=1
 
-run_cmd "Grant Cloud Run runtime SA permission to write structured logs" \
+try_cmd "Grant Cloud Run runtime SA permission to write structured logs" \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${RUN_SA_EMAIL}" \
     --role="roles/logging.logWriter" \
-    --condition=None >/dev/null
+    --condition=None >/dev/null || IAM_RESTRICTED=1
 
-run_cmd "Grant Cloud Run runtime SA permission to write Cloud Monitoring metrics" \
+try_cmd "Grant Cloud Run runtime SA permission to write Cloud Monitoring metrics" \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${RUN_SA_EMAIL}" \
     --role="roles/monitoring.metricWriter" \
-    --condition=None >/dev/null
+    --condition=None >/dev/null || IAM_RESTRICTED=1
 
-run_cmd "Grant Cloud Build SA permission to deploy Cloud Run services" \
+try_cmd "Grant Cloud Build SA permission to deploy Cloud Run services" \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${BUILD_SA_EMAIL}" \
     --role="roles/run.developer" \
-    --condition=None >/dev/null
+    --condition=None >/dev/null || IAM_RESTRICTED=1
 
-run_cmd "Grant Cloud Build SA permission to write build logs" \
+try_cmd "Grant Cloud Build SA permission to write build logs" \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:${BUILD_SA_EMAIL}" \
     --role="roles/logging.logWriter" \
-    --condition=None >/dev/null
+    --condition=None >/dev/null || IAM_RESTRICTED=1
 
-run_cmd "Scope Cloud Build SA ServiceAccountUser permission strictly to the Cloud Run runtime SA" \
+try_cmd "Scope Cloud Build SA ServiceAccountUser permission strictly to the Cloud Run runtime SA" \
   gcloud iam service-accounts add-iam-policy-binding "$RUN_SA_EMAIL" \
     --member="serviceAccount:${BUILD_SA_EMAIL}" \
     --role="roles/iam.serviceAccountUser" \
-    --project="$PROJECT_ID" >/dev/null
+    --project="$PROJECT_ID" >/dev/null || IAM_RESTRICTED=1
 
 # ---------------- 5. Private Build/Staging GCS Bucket (7-day TTL) ------------
 if ! gcloud storage buckets describe "gs://${BUCKET_NAME}" --project="$PROJECT_ID" >/dev/null 2>&1; then
@@ -142,10 +158,10 @@ run_cmd "Apply 7-day auto-delete lifecycle rule on staging bucket to prevent sto
     --lifecycle-file="$LIFECYCLE_FILE" \
     --project="$PROJECT_ID"
 
-run_cmd "Grant Cloud Build SA object admin access scoped only to the staging bucket" \
+try_cmd "Grant Cloud Build SA object admin access scoped only to the staging bucket" \
   gcloud storage buckets add-iam-policy-binding "gs://${BUCKET_NAME}" \
     --member="serviceAccount:${BUILD_SA_EMAIL}" \
-    --role="roles/storage.objectAdmin" >/dev/null
+    --role="roles/storage.objectAdmin" >/dev/null || IAM_RESTRICTED=1
 
 # ----------------------- 6. Artifact Registry (Docker) -----------------------
 if ! gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" --project="$PROJECT_ID" >/dev/null 2>&1; then
@@ -159,12 +175,12 @@ else
   printf '\n# Artifact Registry repository already exists: %s (%s)\n' "$AR_REPO" "$REGION"
 fi
 
-run_cmd "Grant Cloud Build SA writer access scoped to the JanSetu Artifact Registry repo" \
+try_cmd "Grant Cloud Build SA writer access scoped to the JanSetu Artifact Registry repo" \
   gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" \
     --location="$REGION" \
     --member="serviceAccount:${BUILD_SA_EMAIL}" \
     --role="roles/artifactregistry.writer" \
-    --project="$PROJECT_ID" >/dev/null
+    --project="$PROJECT_ID" >/dev/null || IAM_RESTRICTED=1
 
 # ----------------------- 7. Cloud Firestore Datastore ------------------------
 if ! gcloud firestore databases describe --database="(default)" --project="$PROJECT_ID" >/dev/null 2>&1; then
@@ -189,11 +205,11 @@ else
   printf '\n# Secret Manager secret already exists: %s\n' "$SECRET_NAME"
 fi
 
-run_cmd "Grant Cloud Run runtime SA secretAccessor scoped strictly to GEMINI_API_KEY" \
+try_cmd "Grant Cloud Run runtime SA secretAccessor scoped strictly to GEMINI_API_KEY" \
   gcloud secrets add-iam-policy-binding "$SECRET_NAME" \
     --member="serviceAccount:${RUN_SA_EMAIL}" \
     --role="roles/secretmanager.secretAccessor" \
-    --project="$PROJECT_ID" >/dev/null
+    --project="$PROJECT_ID" >/dev/null || IAM_RESTRICTED=1
 
 if [[ -n "${GEMINI_API_KEY:-}" ]]; then
   printf '\n# Add a new Secret Manager version from the GEMINI_API_KEY environment variable\n'
@@ -205,13 +221,13 @@ fi
 
 # ------------------ 9. Billing Budget Alert ($5 Hard Cap) --------------------
 if [[ -z "${BILLING_ACCOUNT_ID:-}" ]]; then
-  BILLING_ACCOUNT_ID="$(gcloud billing projects describe "$PROJECT_ID" --format="value(billingAccountName)" | sed 's|^billingAccounts/||')"
+  BILLING_ACCOUNT_ID="$(gcloud billing projects describe "$PROJECT_ID" --format="value(billingAccountName)" 2>/dev/null | sed 's|^billingAccounts/||' || true)"
 fi
 
 if [[ -n "$BILLING_ACCOUNT_ID" ]]; then
   EXISTING_BUDGET="$(gcloud billing budgets list --billing-account="$BILLING_ACCOUNT_ID" --filter="displayName=\"${BUDGET_DISPLAY_NAME}\"" --format="value(name)" 2>/dev/null || true)"
   if [[ -z "$EXISTING_BUDGET" ]]; then
-    run_cmd "Create \$5 USD monthly budget alert with 50%, 90%, and 100% spend thresholds" \
+    try_cmd "Create \$5 USD monthly budget alert with 50%, 90%, and 100% spend thresholds" \
       gcloud billing budgets create \
         --billing-account="$BILLING_ACCOUNT_ID" \
         --display-name="$BUDGET_DISPLAY_NAME" \
@@ -219,12 +235,18 @@ if [[ -n "$BILLING_ACCOUNT_ID" ]]; then
         --filter-projects="projects/${PROJECT_ID}" \
         --threshold-rule="percent=0.50,basis=current-spend" \
         --threshold-rule="percent=0.90,basis=current-spend" \
-        --threshold-rule="percent=1.00,basis=current-spend"
+        --threshold-rule="percent=1.00,basis=current-spend" || true
   else
     printf '\n# Billing budget already exists: %s\n' "$EXISTING_BUDGET"
   fi
 else
-  printf '\n# WARNING: No linked billing account detected for %s; skipping budget creation.\n' "$PROJECT_ID"
+  printf '\n# WARNING: No linked billing account accessible for %s; skipping budget creation.\n' "$PROJECT_ID"
+fi
+
+if [[ "$IAM_RESTRICTED" -eq 1 ]]; then
+  printf '\n# SUMMARY NOTE: Some project/resource IAM bindings were skipped because your active account lacks setIamPolicy.\n'
+  printf '# If Firestore or Secret Manager access fails at runtime, ask a Project IAM Admin to grant roles/datastore.user\n'
+  printf '# and secretAccessor to %s (or check IAM in Google Cloud Console).\n' "$RUN_SA_EMAIL"
 fi
 
 printf '\n# Bootstrap complete for project %s in region %s.\n' "$PROJECT_ID" "$REGION"
