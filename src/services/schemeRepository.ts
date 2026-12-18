@@ -1,65 +1,77 @@
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { WELFARE_SCHEMES } from '../data/schemes';
-import type { CitizenProfile, SchemeMatchResult, WelfareScheme } from '../types/welfare';
-import { getFirestoreClient } from './firebase';
+import type { CitizenProfile, LanguageCode, WelfareScheme } from '../types/welfare';
 
 export interface SchemeSourceInfo {
   schemes: WelfareScheme[];
   source: 'firestore' | 'local';
-  projectId?: string;
 }
 
-export async function loadSchemes(): Promise<SchemeSourceInfo> {
-  const { db, projectId } = getFirestoreClient();
-  if (!db) {
-    return { schemes: WELFARE_SCHEMES, source: 'local' };
-  }
+export interface BackendHealthInfo {
+  status: string;
+  region: string;
+  model: string;
+  geminiConfigured: boolean;
+  firestoreSource: 'firestore' | 'local';
+  schemeCount: number;
+}
 
+/** Fetches backend health and cloud service status from `/api/health`. */
+export async function fetchBackendHealth(): Promise<BackendHealthInfo | null> {
   try {
-    const snapshot = await getDocs(collection(db, 'schemes'));
-    if (snapshot.empty) {
-      return { schemes: WELFARE_SCHEMES, source: 'local', projectId: projectId ?? undefined };
+    const res = await fetch('/api/health');
+    if (!res.ok) return null;
+    return (await res.json()) as BackendHealthInfo;
+  } catch {
+    return null;
+  }
+}
+
+/** Loads welfare scheme rules via the Cloud Run `/api/schemes` endpoint with local fallback. */
+export async function loadSchemes(): Promise<SchemeSourceInfo> {
+  try {
+    const res = await fetch('/api/schemes');
+    if (!res.ok) {
+      return { schemes: WELFARE_SCHEMES, source: 'local' };
     }
-    const schemes = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as WelfareScheme);
-    return { schemes, source: 'firestore', projectId: projectId ?? undefined };
+    const data = (await res.json()) as {
+      schemes?: WelfareScheme[];
+      source?: 'firestore' | 'local';
+    };
+    if (Array.isArray(data.schemes) && data.schemes.length > 0) {
+      return {
+        schemes: data.schemes,
+        source: data.source === 'firestore' ? 'firestore' : 'local',
+      };
+    }
+    return { schemes: WELFARE_SCHEMES, source: 'local' };
   } catch {
     return { schemes: WELFARE_SCHEMES, source: 'local' };
   }
 }
 
+/** Saves masked session snapshot via `/api/sessions/:id` when backend is reachable. */
 export async function saveSessionSnapshot(
   sessionId: string,
   profile: CitizenProfile,
-  matches: SchemeMatchResult[]
+  language: LanguageCode
 ): Promise<boolean> {
-  const { db } = getFirestoreClient();
-  if (!db || sessionId.length < 12) return false;
-
+  if (sessionId.length < 12) return false;
   try {
-    await setDoc(
-      doc(db, 'sessions', sessionId),
-      {
-        updatedAt: Date.now(),
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language,
         profile: {
           ...profile,
-          uploadedDocuments: profile.uploadedDocuments.map((docItem) => ({
-            id: docItem.id,
-            fileName: docItem.fileName,
-            docType: docItem.docType,
-            extractedFields: docItem.extractedFields,
-            summary: docItem.summary,
-            timestamp: docItem.timestamp,
+          uploadedDocuments: profile.uploadedDocuments.map((d) => ({
+            ...d,
+            previewUrl: undefined,
           })),
         },
-        matchedSchemeIds: matches.map((m) => ({
-          id: m.scheme.id,
-          status: m.status,
-          score: m.score,
-        })),
-      },
-      { merge: true }
-    );
-    return true;
+      }),
+    });
+    return res.ok;
   } catch {
     return false;
   }

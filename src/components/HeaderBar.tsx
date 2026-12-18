@@ -80,7 +80,7 @@ export function HeaderBar({
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                 : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
             }`}
-            title="Configure Gemini API Key & Firebase Spark Plan"
+            title="View Cloud Run & Gemini Backend Status"
           >
             <Sparkles className="h-3.5 w-3.5" />
             {hasGeminiKey ? 'Gemini Live' : 'Demo AI'}
@@ -126,7 +126,7 @@ export function HeaderBar({
             type="button"
             onClick={onOpenSettings}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-100 cursor-pointer"
-            title="API & Firebase Settings"
+            title="Cloud Run & Demo Mode Settings"
             aria-label="Open settings"
           >
             <Settings className="h-4 w-4" />

@@ -6,12 +6,20 @@
   "description": "JanSetu AI: Voice-First Multimodal Welfare Scheme Assistant",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev:server": "npm run build:server && node dist-server/index.mjs",
+    "build:client": "tsc -b && vite build",
+    "build:server": "tsc -p tsconfig.server.json && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/index.mjs",
+    "build": "npm run build:client && npm run build:server",
+    "start": "node dist-server/index.mjs",
+    "test": "esbuild tests/api.test.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-tests/api.test.mjs && node --test dist-tests/api.test.mjs",
+    "eval": "esbuild tests/eval.test.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-tests/eval.test.mjs && node --test dist-tests/eval.test.mjs",
     "preview": "vite preview",
-    "seed:firestore": "node scripts/seedFirestore.mjs"
+    "seed:firestore": "esbuild scripts/seedFirestore.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/seed.mjs && node dist-server/seed.mjs"
   },
   "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "@google/genai": "^3.10.0",
+    "express": "^5.3.0",
     "firebase": "^11.0.0",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
@@ -19,6 +27,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
+    "@types/express": "^5.0.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-server
+dist-tests
+tests
+.git
+.agents
+.env
+.env.*
+!.env.example
+infra
+*.md
+*.tsbuildinfo

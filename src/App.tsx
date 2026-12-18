@@ -7,8 +7,12 @@ import { VoiceAssistantPanel } from './components/VoiceAssistantPanel';
 import { LANGUAGES } from './data/languages';
 import { WELFARE_SCHEMES } from './data/schemes';
 import { evaluateEligibility } from './services/eligibilityEngine';
-import { getGeminiApiKey, processCitizenTurn } from './services/geminiService';
-import { loadSchemes, saveSessionSnapshot } from './services/schemeRepository';
+import { isDemoModeForced, processCitizenTurn } from './services/geminiService';
+import {
+  fetchBackendHealth,
+  loadSchemes,
+  type BackendHealthInfo,
+} from './services/schemeRepository';
 import {
   speakText,
   startVoiceRecognition,
@@ -36,7 +40,8 @@ export function App() {
   const [language, setLanguage] = useState<LanguageCode>('hi');
   const [schemes, setSchemes] = useState<WelfareScheme[]>(WELFARE_SCHEMES);
   const [dbSource, setDbSource] = useState<'firestore' | 'local'>('local');
-  const [hasGeminiKey, setHasGeminiKey] = useState<boolean>(() => Boolean(getGeminiApiKey()));
+  const [backendHealth, setBackendHealth] = useState<BackendHealthInfo | null>(null);
+  const [hasGeminiKey, setHasGeminiKey] = useState<boolean>(false);
 
   const [profile, setProfile] = useState<CitizenProfile>({ uploadedDocuments: [] });
   const [messages, setMessages] = useState<ChatMessage[]>(() => [createInitialGreeting('hi')]);
@@ -55,10 +60,11 @@ export function App() {
   const sessionIdRef = useRef<string>(`jansetu-${Math.random().toString(36).slice(2, 14)}`);
 
   const refreshSchemesAndKeys = useCallback(async () => {
-    setHasGeminiKey(Boolean(getGeminiApiKey()));
-    const result = await loadSchemes();
-    setSchemes(result.schemes);
-    setDbSource(result.source);
+    const [health, schemeResult] = await Promise.all([fetchBackendHealth(), loadSchemes()]);
+    setBackendHealth(health);
+    setHasGeminiKey(Boolean(health?.geminiConfigured) && !isDemoModeForced());
+    setSchemes(schemeResult.schemes);
+    setDbSource(schemeResult.source);
   }, []);
 
   useEffect(() => {
@@ -113,6 +119,7 @@ export function App() {
           language,
           currentProfile: profile,
           schemes,
+          sessionId: sessionIdRef.current,
           image,
         });
 
@@ -134,15 +141,11 @@ export function App() {
         if (autoSpeak) {
           speakText(result.reply, language, setIsSpeaking);
         }
-
-        if (dbSource === 'firestore') {
-          void saveSessionSnapshot(sessionIdRef.current, result.updatedProfile, updatedMatches);
-        }
       } finally {
         setIsProcessing(false);
       }
     },
-    [autoSpeak, dbSource, language, profile, schemes]
+    [autoSpeak, language, profile, schemes]
   );
 
   const handleToggleListening = () => {
@@ -228,7 +231,7 @@ export function App() {
       </main>
 
       <footer className="border-t border-orange-200/70 bg-white/70 py-3 px-4 text-center text-xs text-slate-500 no-print">
-        JanSetu AI • Built on Zero-Cost Stack: Gemini API (Multimodal) + Browser Web Speech API + Firebase Spark Plan
+        JanSetu AI • Cloud Run + Gemini API (Secret Manager) + Browser Web Speech API + Cloud Firestore
       </footer>
 
       {selectedDraftMatch && (
@@ -245,6 +248,7 @@ export function App() {
           isOpen={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           onConfigSaved={() => void refreshSchemesAndKeys()}
+          backendHealth={backendHealth}
         />
       )}
     </div>
