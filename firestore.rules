@@ -1,0 +1,74 @@
+rules_version = '2';
+
+// ===============================================================
+// JanSetu AI — Cloud Firestore Security Rules (Server-Only Access)
+// ===============================================================
+//
+// Architecture Note:
+//   All Firestore reads (`schemes`) and writes (`sessions`) are performed
+//   exclusively by the Cloud Run `/api/*` backend using the Firebase Admin /
+//   Google Cloud Firestore server SDK with service account credentials.
+//   Server SDK calls authenticated with IAM service account credentials bypass
+//   Firestore Security Rules.
+//
+//   Direct client-side Firebase SDK access to Firestore is completely locked
+//   down across all collections and subcollections to prevent unauthorized
+//   access, PII exposure (e.g. citizen profiles and uploaded documents in
+//   `sessions`), tampering, or unauthenticated quota exhaustion.
+//
+// ===============================================================
+// Assumed Data Model (Managed by Cloud Run `/api/*` Backend)
+// ===============================================================
+//
+// Collection: schemes
+// Document ID: {schemeId} (string)
+// Fields:
+//   - id: string (required) - Scheme identifier
+//   - code: string (required) - Short scheme code
+//   - name: map<LanguageCode, string> (required) - Localized scheme title
+//   - shortBenefit: map<LanguageCode, string> (required) - Localized benefit summary
+//   - plainExplanation: map<LanguageCode, string> (required) - Localized explanation
+//   - category: string (required) - Welfare category enum
+//   - level: string (required) - 'Central' | 'State'
+//   - stateName: string (optional) - State name when level == 'State'
+//   - ministry: string (required) - Governing ministry
+//   - benefitAmount: string (required) - Benefit description
+//   - rules: map (required) - Structured eligibility criteria
+//   - requiredDocuments: list<map> (required) - Required documents checklist
+//   - applicationSteps: list<map<LanguageCode, string>> (required) - Steps
+//   - officialPortal: string (required) - Official URL
+//   - helpline: string (required) - Helpline info
+//
+// Collection: sessions
+// Document ID: {sessionId} (string, min length 12)
+// Fields:
+//   - updatedAt: number (required) - Epoch millis of last snapshot save
+//   - profile: map (required) - CitizenProfile (contains PII: fullName,
+//       age, gender, state, district, annualIncome, rationCardNumber,
+//       uploadedDocuments, etc.)
+//   - matchedSchemeIds: list<map> (required) - Matched scheme summaries
+//       ({ id, status, score })
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public welfare scheme catalog: read/written only by the Cloud Run backend.
+    // Direct client-side Firebase SDK access is denied.
+    match /schemes/{schemeId} {
+      allow read, write: if false;
+    }
+
+    // Citizen eligibility session snapshots (contains PII): read/written only by
+    // the Cloud Run backend. Direct client-side Firebase SDK access is denied.
+    match /sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // Default deny catch-all for any other collections or nested subcollections
+    // (e.g. `metadata`, subcollections under `schemes` or `sessions`).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

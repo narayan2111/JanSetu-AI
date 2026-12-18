@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "skills": {
+    "cloud-build-basics": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/cloud-build-basics/SKILL.md",
+      "computedHash": "069cef479c7007b06e6abd11472e2365d0c5b148aa46f804c77523f463f0ff16"
+    },
+    "cloud-logging-configuration-basics": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/cloud-logging-configuration-basics/SKILL.md",
+      "computedHash": "296c3e572e0d5f4ecf75d17662a8d5724d4e2c6c94067af85c07a0fc79806792"
+    },
+    "cloud-monitoring-alert-configuration": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/cloud-monitoring-alert-configuration/SKILL.md",
+      "computedHash": "87597ff7fd8fd933fe43af7f04ec15919edfc23949a3b2579b8e17d136173c2c"
+    },
+    "cloud-run-alert-configuration": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/cloud-run-alert-configuration/SKILL.md",
+      "computedHash": "639c06dec6a65418ebac20d35f14274b3b9adcf32a99988cbc5a26021eada840"
+    },
+    "cloud-run-basics": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/cloud-run-basics/SKILL.md",
+      "computedHash": "34b2362ec298774f273a950aeecdad27c3a544342634b4f61b990c905123f54e"
+    },
+    "gemini-interactions-api": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/gemini-interactions-api/SKILL.md",
+      "computedHash": "ff33b838dc6230bc3c2d3db12abaa0dbd0ffbb98b2ea0a82b72e674806306ed2"
+    },
+    "iam-helper-for-policy-management": {
+      "source": "google/skills",
+      "sourceType": "github",
+      "skillPath": "skills/cloud/iam-helper-for-policy-management/SKILL.md",
+      "computedHash": "af03c28cfc7ff3211ca183bd17f24cbf87567f219bb3fc622bf4f490df31e74c"
+    }
+  }
+}

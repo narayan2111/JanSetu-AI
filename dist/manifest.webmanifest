@@ -1,0 +1,17 @@
+{
+  "name": "JanSetu AI — Welfare Scheme Assistant",
+  "short_name": "JanSetu AI",
+  "description": "Voice-first multimodal assistant helping Indian citizens discover and apply for government welfare schemes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#E06D1B",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
